@@ -165,6 +165,37 @@ function* _statPlaceholderGenerator(stat: string) {
     }
   }
 
+  // some translations have the sign as a part of text: "+#% de dano"
+  const isSigned = matches.map(({ rollStr }) => /^[+-]/.test(rollStr));
+  if (matches.length < PLACEHOLDER_MAP.length && isSigned.some(Boolean)) {
+    for (const replacements of PLACEHOLDER_MAP[matches.length]) {
+      let idx = -1;
+      const replaced = withPlaceholders.replace(/#/gm, () => {
+        idx += 1;
+        if (replacements.includes(idx)) return matches[idx].rollStr;
+        return isSigned[idx] ? `${matches[idx].rollStr[0]}#` : "#";
+      });
+
+      yield {
+        stat: replaced,
+        values: matches
+          .map((match, idx) =>
+            isSigned[idx]
+              ? {
+                  ...match,
+                  roll: Math.abs(match.roll),
+                  bounds: match.bounds && {
+                    min: Math.abs(match.bounds.min),
+                    max: Math.abs(match.bounds.max),
+                  },
+                }
+              : match,
+          )
+          .filter((_, idx) => !replacements.includes(idx)),
+      };
+    }
+  }
+
   // fallback to exact stat text, without any placeholders
   // N # -> max 0 #
   yield { stat, values: [] };

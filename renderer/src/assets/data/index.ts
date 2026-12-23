@@ -159,7 +159,7 @@ function itemNamesFromLines(items: Generator<BaseType>) {
   };
 }
 
-async function loadItems(language: string) {
+async function loadItems(language: string): Promise<() => void> {
   const ndjson = await (
     await fetch(`${import.meta.env.BASE_URL}data/${language}/items.ndjson`)
   ).text();
@@ -209,20 +209,22 @@ async function loadItems(language: string) {
     };
   }
 
-  ITEM_BY_TRANSLATED = commonFind(indexNames, "name");
-  ITEM_BY_REF = commonFind(indexRefNames, "refName");
-  ITEMS_ITERATOR = ndjsonFindLines<BaseType>(ndjson);
-  GEM_NS_NAMES = itemNamesFromLines(ITEMS_ITERATOR('": "GEM"'));
-  UNIQUE_NS_NAMES = itemNamesFromLines(ITEMS_ITERATOR('": "UNIQUE"'));
-  ITEM_NS_NAMES = itemNamesFromLines(ITEMS_ITERATOR('": "ITEM"'));
+  return () => {
+    ITEM_BY_TRANSLATED = commonFind(indexNames, "name");
+    ITEM_BY_REF = commonFind(indexRefNames, "refName");
+    ITEMS_ITERATOR = ndjsonFindLines<BaseType>(ndjson);
+    GEM_NS_NAMES = itemNamesFromLines(ITEMS_ITERATOR('": "GEM"'));
+    UNIQUE_NS_NAMES = itemNamesFromLines(ITEMS_ITERATOR('": "UNIQUE"'));
+    ITEM_NS_NAMES = itemNamesFromLines(ITEMS_ITERATOR('": "ITEM"'));
 
-  TRADE_TAG_TO_REF = new Map<string, string>();
-  for (const item of ITEMS_ITERATOR('"tradeTag":')) {
-    TRADE_TAG_TO_REF.set(item.tradeTag!, item.refName);
-  }
+    TRADE_TAG_TO_REF = new Map<string, string>();
+    for (const item of ITEMS_ITERATOR('"tradeTag":')) {
+      TRADE_TAG_TO_REF.set(item.tradeTag!, item.refName);
+    }
+  };
 }
 
-async function loadStats(language: string) {
+async function loadStats(language: string): Promise<() => void> {
   const ndjson = await (
     await fetch(`${import.meta.env.BASE_URL}data/${language}/stats.ndjson`)
   ).text();
@@ -243,67 +245,69 @@ async function loadStats(language: string) {
     ).arrayBuffer(),
   );
 
-  STAT_BY_REF_V2 = function (ref: string) {
-    let start = dataBinarySearch(
-      indexRef,
-      Number(fnv1a(ref, { size: 32 })),
-      0,
-      INDEX_WIDTH,
-    );
-    if (start === -1) return undefined;
-    start = indexRef[start * INDEX_WIDTH + 1];
-    const end = ndjson.indexOf("\n", start);
-    return JSON.parse(ndjson.slice(start, end));
-  };
-
-  STAT_BY_MATCH_STR_V2 = function (matchStr: string) {
-    let start = dataBinarySearch(
-      indexMatcher,
-      Number(fnv1a(matchStr, { size: 32 })),
-      0,
-      INDEX_WIDTH,
-    );
-    if (start === -1) return undefined;
-    start = indexMatcher[start * INDEX_WIDTH + 1];
-    const end = ndjson.indexOf("\n", start);
-    const statOrGroup = JSON.parse(ndjson.slice(start, end)) as StatOrGroup;
-    const stats = "stats" in statOrGroup ? statOrGroup.stats : [statOrGroup];
-    if (
-      !stats.some((stat) =>
-        stat.matchers.some(
-          (m) => m.string === matchStr || m.advanced === matchStr,
-        ),
-      )
-    ) {
-      // console.log('fnv1a32 collision')
-      return undefined;
-    }
-    return statOrGroup;
-  };
-
-  STAT_BY_MATCH_STR = function (matchStr: string) {
-    const statOrGroup = STAT_BY_MATCH_STR_V2(matchStr);
-    if (!statOrGroup) return undefined;
-
-    let stat: Stat;
-    if ("stats" in statOrGroup) {
-      const stats = statOrGroup.stats.filter((stat) =>
-        stat.matchers.some(
-          (m) => m.string === matchStr || m.advanced === matchStr,
-        ),
+  return () => {
+    STAT_BY_REF_V2 = function (ref: string) {
+      let start = dataBinarySearch(
+        indexRef,
+        Number(fnv1a(ref, { size: 32 })),
+        0,
+        INDEX_WIDTH,
       );
-      if (stats.length !== 1) return undefined;
-      stat = stats[0];
-    } else {
-      stat = statOrGroup;
-    }
-    const matcher = stat.matchers.find(
-      (m) => m.string === matchStr || m.advanced === matchStr,
-    )!;
-    return { stat, matcher };
-  };
+      if (start === -1) return undefined;
+      start = indexRef[start * INDEX_WIDTH + 1];
+      const end = ndjson.indexOf("\n", start);
+      return JSON.parse(ndjson.slice(start, end));
+    };
 
-  STATS_ITERATOR = ndjsonFindLines<Stat>(ndjson);
+    STAT_BY_MATCH_STR_V2 = function (matchStr: string) {
+      let start = dataBinarySearch(
+        indexMatcher,
+        Number(fnv1a(matchStr, { size: 32 })),
+        0,
+        INDEX_WIDTH,
+      );
+      if (start === -1) return undefined;
+      start = indexMatcher[start * INDEX_WIDTH + 1];
+      const end = ndjson.indexOf("\n", start);
+      const statOrGroup = JSON.parse(ndjson.slice(start, end)) as StatOrGroup;
+      const stats = "stats" in statOrGroup ? statOrGroup.stats : [statOrGroup];
+      if (
+        !stats.some((stat) =>
+          stat.matchers.some(
+            (m) => m.string === matchStr || m.advanced === matchStr,
+          ),
+        )
+      ) {
+        // console.log('fnv1a32 collision')
+        return undefined;
+      }
+      return statOrGroup;
+    };
+
+    STAT_BY_MATCH_STR = function (matchStr: string) {
+      const statOrGroup = STAT_BY_MATCH_STR_V2(matchStr);
+      if (!statOrGroup) return undefined;
+
+      let stat: Stat;
+      if ("stats" in statOrGroup) {
+        const stats = statOrGroup.stats.filter((stat) =>
+          stat.matchers.some(
+            (m) => m.string === matchStr || m.advanced === matchStr,
+          ),
+        );
+        if (stats.length !== 1) return undefined;
+        stat = stats[0];
+      } else {
+        stat = statOrGroup;
+      }
+      const matcher = stat.matchers.find(
+        (m) => m.string === matchStr || m.advanced === matchStr,
+      )!;
+      return { stat, matcher };
+    };
+
+    STATS_ITERATOR = ndjsonFindLines<Stat>(ndjson);
+  };
 }
 
 export function pseudoStatByRef(ref: string): Stat | undefined {
@@ -361,12 +365,111 @@ export async function init(lang: string) {
   DELAYED_STAT_VALIDATION.clear();
 }
 
+// Items copied from the game in any of these languages can be parsed,
+// even when the app itself is set to another language.
+const ITEM_LANGUAGES = ["en", "pt"];
+
+type LanguageData = ReturnType<typeof captureLanguageData>;
+const LANGUAGE_DATA = new Map<string, LanguageData>();
+export let ACTIVE_LANGUAGE: string;
+
+function captureLanguageData() {
+  return {
+    ACTIVE_LANGUAGE,
+    CLIENT_STRINGS,
+    ITEM_BY_TRANSLATED,
+    ITEM_BY_REF,
+    ITEMS_ITERATOR,
+    GEM_NS_NAMES,
+    UNIQUE_NS_NAMES,
+    ITEM_NS_NAMES,
+    TRADE_TAG_TO_REF,
+    STAT_BY_MATCH_STR,
+    STAT_BY_MATCH_STR_V2,
+    STAT_BY_REF_V2,
+    STATS_ITERATOR,
+    AUGMENT_DATA_BY_AUGMENT,
+    AUGMENT_DATA_BY_TRADE_ID,
+    GROUPED_AUGMENTS,
+    CATALYST_TYPES,
+    CATALYST_TO_TAG,
+    TAG_TO_CATALYST,
+  };
+}
+
+function activateLanguageData(data: LanguageData) {
+  ({
+    ACTIVE_LANGUAGE,
+    CLIENT_STRINGS,
+    ITEM_BY_TRANSLATED,
+    ITEM_BY_REF,
+    ITEMS_ITERATOR,
+    GEM_NS_NAMES,
+    UNIQUE_NS_NAMES,
+    ITEM_NS_NAMES,
+    TRADE_TAG_TO_REF,
+    STAT_BY_MATCH_STR,
+    STAT_BY_MATCH_STR_V2,
+    STAT_BY_REF_V2,
+    STATS_ITERATOR,
+    AUGMENT_DATA_BY_AUGMENT,
+    AUGMENT_DATA_BY_TRADE_ID,
+    GROUPED_AUGMENTS,
+    CATALYST_TYPES,
+    CATALYST_TO_TAG,
+    TAG_TO_CATALYST,
+  } = data);
+}
+
+/** All fetching is done upfront, returned function applies data synchronously */
+async function loadLanguageData(lang: string): Promise<() => void> {
+  const clientStrings = await loadClientStrings(lang);
+  const applyItems = await loadItems(lang);
+  const applyStats = await loadStats(lang);
+  return () => {
+    ACTIVE_LANGUAGE = lang;
+    CLIENT_STRINGS = clientStrings;
+    applyItems();
+    applyStats();
+    loadUltraLateItems();
+    LANGUAGE_DATA.set(lang, captureLanguageData());
+  };
+}
+
+export function isItemLanguageLoaded(lang: string) {
+  return ITEM_LANGUAGES.includes(lang) && LANGUAGE_DATA.has(lang);
+}
+
+/** Runs synchronous `fn` as if the app was set to another language */
+export function withLanguage<T>(lang: string, fn: () => T): T {
+  const previous = captureLanguageData();
+  activateLanguageData(LANGUAGE_DATA.get(lang)!);
+  try {
+    return fn();
+  } finally {
+    activateLanguageData(previous);
+  }
+}
+
 export async function loadForLang(lang: string) {
-  CLIENT_STRINGS = await loadClientStrings(lang);
-  await loadItems(lang);
-  await loadStats(lang);
-  loadUltraLateItems();
+  (await loadLanguageData(lang))();
   await loadTradeData();
+
+  for (const itemLang of ITEM_LANGUAGES) {
+    if (LANGUAGE_DATA.has(itemLang)) continue;
+    try {
+      const apply = await loadLanguageData(itemLang);
+      const previous = captureLanguageData();
+      try {
+        apply();
+      } finally {
+        activateLanguageData(previous);
+      }
+    } catch (e) {
+      // not critical, items in the language of the app still work
+      console.error(`Failed to load item language: ${itemLang}`, e);
+    }
+  }
 }
 
 export function loadUltraLateItems() {

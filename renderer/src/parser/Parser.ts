@@ -10,6 +10,9 @@ import {
   AUGMENT_DATA_BY_TRADE_ID,
   CATALYST_TYPES,
   CATALYST_TO_TAG,
+  ACTIVE_LANGUAGE,
+  isItemLanguageLoaded,
+  withLanguage,
 } from "@/assets/data";
 import { ModifierType, StatCalculated, sumStatsByModType } from "./modifiers";
 import {
@@ -45,6 +48,7 @@ import { AppConfig } from "@/web/Config";
 import { buildEditorItems, getSavedAugments } from "./augment-builder";
 import { useAugment } from "@/web/price-check/item-editor/augment";
 import { avg, combinations } from "./utils";
+import { localizeItem } from "./localize-item";
 
 type SectionParseResult =
   "SECTION_PARSED" | "SECTION_SKIPPED" | "PARSER_SKIPPED";
@@ -184,7 +188,34 @@ const parsers: Array<ParserFn | { virtual: VirtualParserFn }> = [
   { virtual: calcBasePercentile },
 ];
 
+function detectItemLanguage(clipboard: string): string | undefined {
+  const matches = LANGUAGE_DETECTOR.filter(
+    ({ itemClassLine, rarityLine }) =>
+      clipboard.startsWith(itemClassLine) || clipboard.startsWith(rarityLine),
+  );
+  // some languages share the same "Rarity: " line, prefer language of the app
+  return (matches.find(({ lang }) => lang === ACTIVE_LANGUAGE) ?? matches.at(0))
+    ?.lang;
+}
+
 export function parseClipboard(clipboard: string): Result<ParsedItem, string> {
+  const itemLang = detectItemLanguage(clipboard);
+  if (
+    !itemLang ||
+    itemLang === ACTIVE_LANGUAGE ||
+    !isItemLanguageLoaded(itemLang)
+  ) {
+    return parseItemText(clipboard);
+  }
+
+  const parsed = withLanguage(itemLang, () => parseItemText(clipboard));
+  if (parsed.isOk()) {
+    localizeItem(parsed.value, itemLang);
+  }
+  return parsed;
+}
+
+function parseItemText(clipboard: string): Result<ParsedItem, string> {
   try {
     performance.mark("parse-start");
     let sections = itemTextToSections(clipboard);
@@ -357,7 +388,11 @@ function findInDatabase(item: ParserState) {
     } else if (item.baseType) {
       const baseInfo = ITEM_BY_TRANSLATED("ITEM", item.baseType);
       if (baseInfo?.length) {
-        info = info.filter((info) => info.unique!.base === baseInfo[0].refName);
+        const variants = info.filter(
+          (info) => info.unique!.base === baseInfo[0].refName,
+        );
+        // different bases can have the same translated name
+        if (variants.length) info = variants;
       }
     }
   }
